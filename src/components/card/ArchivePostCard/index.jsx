@@ -20,9 +20,9 @@ const ArchivePostCard = ({ article, variant = "card", priority = false }) => {
     article?.categories?.[0]?.slug ||
     "";
   const publishDate =
-    article?.date?.updatedAt ||
+    article?.publishedAt ||
     article?.date?.createdAt ||
-    article?.publishedAt;
+    article?.date?.updatedAt;
   const readingTime = estimateReadingTime(article?.excerpt || article?.title || "");
 
   const thumbnailUrl = article?.coverImage

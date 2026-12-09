@@ -64,10 +64,26 @@ const SAMPLE_POSTS = [
   },
 ];
 
-test("getArticleTimestamp falls back cleanly across date fields", () => {
+test("getArticleTimestamp prefers publish date and time over updatedAt and enriches same-day date-only publishedAt", () => {
   assert.equal(
     getArticleTimestamp({ publishedAt: "2025-02-20T08:00:00Z" }),
     Date.parse("2025-02-20T08:00:00Z")
+  );
+  assert.equal(
+    getArticleTimestamp({
+      date: {
+        createdAt: "2025-02-05T09:00:00Z",
+        updatedAt: "2025-02-25T15:00:00Z",
+      },
+    }),
+    Date.parse("2025-02-05T09:00:00Z")
+  );
+  assert.equal(
+    getArticleTimestamp({
+      publishedAt: "2025-02-20",
+      date: { createdAt: "2025-02-20T16:45:00Z" },
+    }),
+    Date.parse("2025-02-20T16:45:00Z")
   );
   assert.equal(
     getArticleTimestamp({ date: { updatedAt: "2025-02-10T00:00:00Z" } }),
@@ -76,7 +92,7 @@ test("getArticleTimestamp falls back cleanly across date fields", () => {
   assert.equal(getArticleTimestamp({}), 0);
 });
 
-test("sortArticlesChronologically orders newest first and deduplicates slugs", () => {
+test("sortArticlesChronologically orders newest first by publish date and time and deduplicates slugs", () => {
   const input = [
     SAMPLE_POSTS[0],
     SAMPLE_POSTS[2],
@@ -88,6 +104,33 @@ test("sortArticlesChronologically orders newest first and deduplicates slugs", (
   assert.deepEqual(
     sorted.map((p) => p.slug),
     ["newest-trending", "recent-second", "mid-quiet", "old-popular"]
+  );
+
+  const sameDayPosts = [
+    { slug: "morning", publishedAt: "2025-03-01T06:15:00Z" },
+    {
+      slug: "evening-date-only",
+      publishedAt: "2025-03-01",
+      date: { createdAt: "2025-03-01T21:10:00Z" },
+    },
+    { slug: "afternoon", publishedAt: "2025-03-01T14:30:00Z" },
+    {
+      slug: "unscheduled-older-edited-today",
+      date: {
+        createdAt: "2025-02-28T11:00:00Z",
+        updatedAt: "2025-03-02T12:00:00Z",
+      },
+    },
+  ];
+  const sortedSameDay = sortArticlesChronologically(sameDayPosts);
+  assert.deepEqual(
+    sortedSameDay.map((p) => p.slug),
+    [
+      "evening-date-only",
+      "afternoon",
+      "morning",
+      "unscheduled-older-edited-today",
+    ]
   );
 });
 
