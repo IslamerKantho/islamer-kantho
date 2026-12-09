@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, memo } from "react";
 import PropTypes from "prop-types";
 import clsx from "clsx";
 import ArchivePostCard from "@/components/card/ArchivePostCard";
+import { sortArticlesChronologically } from "@/utils/articleRanking.utils";
 
 const DEFAULT_FILTER_CATEGORIES = [
   { title: "সকল বিভাগ", slug: "all" },
@@ -28,11 +29,15 @@ const ArticlePreviewGrid = ({
   loading: externalLoading = false,
   onLoadMore: externalOnLoadMore,
   emptyMessage = "এই বিভাগে কোনো প্রবন্ধ পাওয়া যায়নি।",
+  gridColsClass = "grid-cols-1 md:grid-cols-2 lg:grid-cols-3",
+  variant = "grid",
 }) => {
   const [selectedCategory, setSelectedCategory] = useState(
     activeCategorySlug || "all"
   );
-  const [articles, setArticles] = useState(posts || []);
+  const [articles, setArticles] = useState(() =>
+    sortArticlesChronologically(posts || [])
+  );
   const [canPaginate, setCanPaginate] = useState(Boolean(isPaginate));
   const [offset, setOffset] = useState(initialOffset || (posts?.length ?? 0));
   const [internalLoading, setInternalLoading] = useState(false);
@@ -40,7 +45,7 @@ const ArticlePreviewGrid = ({
 
   // Sync with incoming props when initial posts or activeCategorySlug changes
   useEffect(() => {
-    setArticles(posts || []);
+    setArticles(sortArticlesChronologically(posts || []));
     setCanPaginate(Boolean(isPaginate));
     setOffset(initialOffset || (posts?.length ?? 0));
   }, [posts, isPaginate, initialOffset]);
@@ -198,32 +203,53 @@ const ArticlePreviewGrid = ({
 
       {/* Filter Loading Indicator */}
       {filterLoading ? (
-        <div className="w-full grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 md:gap-7 mb-10">
+        <div
+          className={
+            variant === "feed"
+              ? "w-full flex flex-col gap-5 mb-10"
+              : clsx("w-full grid gap-6 md:gap-7 mb-10", gridColsClass)
+          }
+        >
           {[1, 2, 3].map((item) => (
             <div
               key={item}
-              className="h-[360px] rounded-xl bg-white border border-slate-200 p-4 animate-pulse flex flex-col justify-between"
+              className="h-[220px] rounded-xl bg-white border border-slate-200 p-4 animate-pulse flex flex-col justify-between"
             >
-              <div className="w-full aspect-video bg-slate-200 rounded-lg" />
-              <div className="space-y-2.5 my-4">
+              <div className="w-full h-24 bg-slate-200 rounded-lg" />
+              <div className="space-y-2.5 my-3">
                 <div className="h-3 w-24 bg-slate-200 rounded" />
                 <div className="h-5 w-full bg-slate-200 rounded" />
-                <div className="h-4 w-4/5 bg-slate-200 rounded" />
               </div>
               <div className="h-3 w-32 bg-slate-200 rounded" />
             </div>
           ))}
         </div>
       ) : articles && articles.length > 0 ? (
-        /* Responsive 1 / 2 / 3-Column Article Preview Grid */
-        <div className="w-full grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 md:gap-7">
-          {articles.map((article, idx) => (
-            <ArchivePostCard
-              key={article.slug || article._id || idx}
-              article={article}
-            />
-          ))}
-        </div>
+        variant === "feed" ? (
+          /* Single-Column Chronological Feed (Newest on Top) */
+          <div className="w-full flex flex-col gap-5">
+            {articles.map((article, idx) => (
+              <ArchivePostCard
+                key={article.slug || article._id || idx}
+                article={article}
+                variant="feed"
+                priority={idx < 3}
+              />
+            ))}
+          </div>
+        ) : (
+          /* Responsive Multi-Column Article Preview Grid */
+          <div className={clsx("w-full grid gap-6 md:gap-7", gridColsClass)}>
+            {articles.map((article, idx) => (
+              <ArchivePostCard
+                key={article.slug || article._id || idx}
+                article={article}
+                variant="card"
+                priority={idx < 3}
+              />
+            ))}
+          </div>
+        )
       ) : (
         /* Empty State */
         <div className="w-full py-14 px-6 text-center bg-white rounded-xl border border-slate-200 max-w-xl mx-auto my-4">
@@ -272,6 +298,8 @@ ArticlePreviewGrid.propTypes = {
   loading: PropTypes.bool,
   onLoadMore: PropTypes.func,
   emptyMessage: PropTypes.string,
+  gridColsClass: PropTypes.string,
+  variant: PropTypes.oneOf(["grid", "feed"]),
 };
 
 export default memo(ArticlePreviewGrid);

@@ -1,15 +1,7 @@
-const CITY_COORDINATES = {
-  dhaka: { lat: 23.8103, lng: 90.4125, tz: 6 },
-  chittagong: { lat: 22.3569, lng: 91.7832, tz: 6 },
-  chattogram: { lat: 22.3569, lng: 91.7832, tz: 6 },
-  sylhet: { lat: 24.8949, lng: 91.8687, tz: 6 },
-  rajshahi: { lat: 24.3745, lng: 88.6042, tz: 6 },
-  khulna: { lat: 22.8456, lng: 89.5403, tz: 6 },
-  barisal: { lat: 22.701, lng: 90.3535, tz: 6 },
-  barishal: { lat: 22.701, lng: 90.3535, tz: 6 },
-  rangpur: { lat: 25.7439, lng: 89.2752, tz: 6 },
-  mymensingh: { lat: 24.7471, lng: 90.4203, tz: 6 },
-};
+import {
+  BANGLADESH_CITIES,
+  matchBangladeshDivisionByName,
+} from "../../utils/prayerTimes.utils";
 
 const HIJRI_MONTH_NAMES_EN = {
   1: "Muharram",
@@ -40,25 +32,32 @@ const formatTime24 = (decimalHours) => {
   return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
 };
 
+const getBangladeshDateParts = (now = new Date()) => {
+  const bstMs = now.getTime() + 6 * 3600 * 1000;
+  const bstDate = new Date(bstMs);
+  return {
+    bstDate,
+    dd: String(bstDate.getUTCDate()).padStart(2, "0"),
+    mm: String(bstDate.getUTCMonth() + 1).padStart(2, "0"),
+    yyyy: String(bstDate.getUTCFullYear()),
+  };
+};
+
 /**
  * Computes accurate daily Islamic prayer times using standard astronomical solar equations
  * (University of Islamic Sciences, Karachi angles: Fajr 18 deg, Isha 18 deg)
  */
-const calculateAstronomicalPrayerTimes = (date, cityKey = "dhaka") => {
-  const coords =
-    CITY_COORDINATES[String(cityKey || "dhaka").toLowerCase()] ||
-    CITY_COORDINATES.dhaka;
-  const { lat, lng, tz } = coords;
+const calculateAstronomicalPrayerTimes = (date, division) => {
+  const lat = division.latitude;
+  const lng = division.longitude;
+  const tz = 6;
 
-  // Day of year
   const startOfYear = new Date(Date.UTC(date.getUTCFullYear(), 0, 0));
   const diff = date.getTime() - startOfYear.getTime();
   const dayOfYear = Math.floor(diff / 86400000);
 
-  // Fractional year gamma (radians)
   const gamma = ((2 * Math.PI) / 365) * (dayOfYear - 1);
 
-  // Equation of time (in minutes) and Solar declination (in radians)
   const eqTime =
     229.18 *
     (0.000075 +
@@ -77,11 +76,8 @@ const calculateAstronomicalPrayerTimes = (date, cityKey = "dhaka") => {
     0.00148 * Math.sin(3 * gamma);
 
   const latRad = degToRad(lat);
-
-  // Solar noon in local time (hours)
   const noon = 12 + tz - lng / 15 - eqTime / 60;
 
-  // Hour angle helper for a given zenith/depression angle below horizon (degrees)
   const getHourAngle = (angleBelowHorizonDeg) => {
     const zenithRad = degToRad(90 + angleBelowHorizonDeg);
     const cosH =
@@ -91,7 +87,6 @@ const calculateAstronomicalPrayerTimes = (date, cityKey = "dhaka") => {
     return radToDeg(Math.acos(clamped)) / 15;
   };
 
-  // Asr hour angle (shadow factor = 1 for standard / Shafi'i, or 1.5 balanced)
   const getAsrHourAngle = (shadowFactor = 1) => {
     const targetAlt = Math.atan(1 / (shadowFactor + Math.tan(Math.abs(latRad - decl))));
     const sinAlt = Math.sin(targetAlt);
@@ -109,7 +104,7 @@ const calculateAstronomicalPrayerTimes = (date, cityKey = "dhaka") => {
 
   return {
     Fajr: formatTime24(noon - fajrOffset),
-    Dhuhr: formatTime24(noon + 0.03), // 2 min after zenith
+    Dhuhr: formatTime24(noon + 0.03),
     Asr: formatTime24(noon + asrOffset),
     Maghrib: formatTime24(noon + sunsetOffset + 0.03),
     Isha: formatTime24(noon + ishaOffset),
@@ -121,14 +116,15 @@ const calculateAstronomicalPrayerTimes = (date, cityKey = "dhaka") => {
  */
 const calculateCalendarDates = (date) => {
   const gregorian = {
-    day: String(date.getDate()),
-    monthNumber: date.getMonth() + 1,
-    monthEn: date.toLocaleString("en-US", { month: "long" }),
-    year: String(date.getFullYear()),
+    day: String(date.getUTCDate()),
+    monthNumber: date.getUTCMonth() + 1,
+    monthEn: date.toLocaleString("en-US", { month: "long", timeZone: "Asia/Dhaka" }),
+    year: String(date.getUTCFullYear()),
   };
 
   try {
     const parts = new Intl.DateTimeFormat("en-u-ca-islamic-umalqura-nu-latn", {
+      timeZone: "Asia/Dhaka",
       day: "numeric",
       month: "numeric",
       year: "numeric",
@@ -169,30 +165,49 @@ const calculateCalendarDates = (date) => {
   }
 };
 
-export default async function handler(req, res) {
-  const rawCity = req.headers["x-vercel-ip-city"];
-  const city = rawCity ? decodeURIComponent(rawCity) : "Dhaka";
-  const country = req.headers["x-vercel-ip-country"] || "Bangladesh";
+function resolveRequestedDivision(req) {
+  const queryCity =
+    typeof req.query?.city === "string" ? req.query.city.trim() : "";
+  if (queryCity) {
+    const idx = matchBangladeshDivisionByName(queryCity);
+    if (idx >= 0) return BANGLADESH_CITIES[idx];
+  }
 
-  // Cache the response at the edge for 1 hour, stale while revalidate for 1 day
+  const rawHeaderCity = req.headers["x-vercel-ip-city"];
+  if (rawHeaderCity && typeof rawHeaderCity === "string") {
+    try {
+      const idx = matchBangladeshDivisionByName(
+        decodeURIComponent(rawHeaderCity)
+      );
+      if (idx >= 0) return BANGLADESH_CITIES[idx];
+    } catch {
+      // Ignore malformed header encoding
+    }
+  }
+
+  return BANGLADESH_CITIES[0];
+}
+
+export default async function handler(req, res) {
+  const division = resolveRequestedDivision(req);
+  const city = division.nameEn;
+  const country = "Bangladesh";
+
+  // Cache the response at the edge per division query for 1 hour, stale while revalidate for 1 day
   res.setHeader(
     "Cache-Control",
     "public, s-maxage=3600, stale-while-revalidate=86400"
   );
 
   const now = new Date();
-  const dd = String(now.getDate()).padStart(2, "0");
-  const mm = String(now.getMonth() + 1).padStart(2, "0");
-  const yyyy = now.getFullYear();
+  const { dd, mm, yyyy } = getBangladeshDateParts(now);
 
   try {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 2500);
 
     const response = await fetch(
-      `https://api.aladhan.com/v1/timingsByCity/${dd}-${mm}-${yyyy}?city=${encodeURIComponent(
-        city
-      )}&country=${encodeURIComponent(country)}`,
+      `https://api.aladhan.com/v1/timings/${dd}-${mm}-${yyyy}?latitude=${division.latitude}&longitude=${division.longitude}&method=1&school=0`,
       { signal: controller.signal }
     );
     clearTimeout(timeoutId);
@@ -211,7 +226,7 @@ export default async function handler(req, res) {
     }
 
     return res.status(200).json({
-      location: { city, country },
+      location: { city, divisionName: division.name, country },
       prayers: {
         Fajr: timings.Fajr,
         Dhuhr: timings.Dhuhr,
@@ -236,10 +251,10 @@ export default async function handler(req, res) {
     });
   } catch {
     const { gregorian, hijri } = calculateCalendarDates(now);
-    const prayers = calculateAstronomicalPrayerTimes(now, city);
+    const prayers = calculateAstronomicalPrayerTimes(now, division);
 
     return res.status(200).json({
-      location: { city: city || "Dhaka", country },
+      location: { city, divisionName: division.name, country },
       prayers,
       hijri,
       gregorian,

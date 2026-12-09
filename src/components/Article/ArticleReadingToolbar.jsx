@@ -1,7 +1,9 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect } from "react";
 import PropTypes from "prop-types";
 import Link from "next/link";
+import { Loader2 } from "lucide-react";
 import { toBengaliNumber } from "../../utils/articleContent.utils";
+import { useArticleSpeech } from "../../hooks/useArticleSpeech";
 
 const FONT_SCALES = [
   { key: "sm", label: "ছোট" },
@@ -28,64 +30,30 @@ export default function ArticleReadingToolbar({
   onActiveBlockChange,
   requestedPlayRequest = null,
 }) {
-  // Speech synthesis state
-  const [ttsStatus, setTtsStatus] = useState("idle"); // 'idle' | 'playing' | 'paused'
-  const [currentSegmentIndex, setCurrentSegmentIndex] = useState(0);
-  const [playbackRate, setPlaybackRate] = useState(1);
-  const [speechSupported, setSpeechSupported] = useState(true);
-  const [selectedVoice, setSelectedVoice] = useState(null);
+  const {
+    segments,
+    ttsStatus,
+    currentSegmentIndex,
+    playbackRate,
+    isSupported: speechSupported,
+    ttsError,
+    clearTtsError,
+    togglePlayPause,
+    stop,
+    prevSegment,
+    nextSegment,
+    playSegmentAt,
+    changeSpeed,
+  } = useArticleSpeech({
+    items: ttsSegments,
+    resetKey: post?.slug || null,
+    onActiveBlockChange,
+  });
 
   // Bookmark & Saved List state
   const [savedArticles, setSavedArticles] = useState([]);
   const [showSavedDrawer, setShowSavedDrawer] = useState(false);
   const [citationCopied, setCitationCopied] = useState(false);
-
-  // Refs to prevent stale closures inside utterance callbacks
-  const statusRef = useRef("idle");
-  const indexRef = useRef(0);
-  const rateRef = useRef(1);
-  const segmentsRef = useRef(ttsSegments);
-  const voiceRef = useRef(null);
-
-  useEffect(() => {
-    segmentsRef.current = ttsSegments;
-  }, [ttsSegments]);
-
-  useEffect(() => {
-    rateRef.current = playbackRate;
-  }, [playbackRate]);
-
-  useEffect(() => {
-    voiceRef.current = selectedVoice;
-  }, [selectedVoice]);
-
-  // Detect Web Speech API and Bengali Voice
-  useEffect(() => {
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-      setSpeechSupported(false);
-      return;
-    }
-
-    const pickVoice = () => {
-      const voices = window.speechSynthesis.getVoices() || [];
-      const bnBd = voices.find((v) =>
-        v.lang?.toLowerCase().startsWith("bn-bd")
-      );
-      const bnAny = voices.find((v) => v.lang?.toLowerCase().startsWith("bn"));
-      const hiOrDefault = voices.find((v) => v.default) || voices[0] || null;
-      setSelectedVoice(bnBd || bnAny || hiOrDefault);
-    };
-
-    pickVoice();
-    window.speechSynthesis.onvoiceschanged = pickVoice;
-
-    return () => {
-      if (typeof window !== "undefined" && "speechSynthesis" in window) {
-        window.speechSynthesis.cancel();
-        window.speechSynthesis.onvoiceschanged = null;
-      }
-    };
-  }, []);
 
   // Load saved articles from localStorage
   useEffect(() => {
@@ -103,147 +71,16 @@ export default function ArticleReadingToolbar({
     }
   }, [post?.slug]);
 
-  // Stop speech when switching to a different article slug
+  // Handle external request to start reading from a specific block (e.g., from ToC)
   useEffect(() => {
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-    }
-    statusRef.current = "idle";
-    indexRef.current = 0;
-    setTtsStatus("idle");
-    setCurrentSegmentIndex(0);
-    if (onActiveBlockChange) {
-      onActiveBlockChange(null);
-    }
-  }, [post?.slug, onActiveBlockChange]);
-
-  const speakSegmentAt = useCallback(
-    (targetIdx, customRate) => {
-      if (
-        typeof window === "undefined" ||
-        !("speechSynthesis" in window) ||
-        !segmentsRef.current.length
-      ) {
-        return;
-      }
-
-      const segments = segmentsRef.current;
-      if (targetIdx < 0 || targetIdx >= segments.length) {
-        window.speechSynthesis.cancel();
-        statusRef.current = "idle";
-        indexRef.current = 0;
-        setTtsStatus("idle");
-        setCurrentSegmentIndex(0);
-        if (onActiveBlockChange) {
-          onActiveBlockChange(null);
-        }
-        return;
-      }
-
-      window.speechSynthesis.cancel();
-
-      const segment = segments[targetIdx];
-      const utterance = new window.SpeechSynthesisUtterance(segment.text);
-      utterance.lang = voiceRef.current?.lang?.startsWith("bn")
-        ? voiceRef.current.lang
-        : "bn-BD";
-      if (voiceRef.current) {
-        utterance.voice = voiceRef.current;
-      }
-      utterance.rate = customRate || rateRef.current || 1;
-
-      indexRef.current = targetIdx;
-      statusRef.current = "playing";
-      setCurrentSegmentIndex(targetIdx);
-      setTtsStatus("playing");
-
-      if (onActiveBlockChange) {
-        onActiveBlockChange(segment.blockKey);
-      }
-
-      utterance.onend = () => {
-        if (statusRef.current !== "playing") return;
-        const nextIdx = indexRef.current + 1;
-        if (nextIdx < segmentsRef.current.length) {
-          speakSegmentAt(nextIdx);
-        } else {
-          statusRef.current = "idle";
-          indexRef.current = 0;
-          setTtsStatus("idle");
-          setCurrentSegmentIndex(0);
-          if (onActiveBlockChange) {
-            onActiveBlockChange(null);
-          }
-        }
-      };
-
-      utterance.onerror = () => {
-        // Ignore intentional cancel events
-        if (statusRef.current !== "playing") return;
-      };
-
-      window.speechSynthesis.speak(utterance);
-    },
-    [onActiveBlockChange]
-  );
-
-  // Handle external request to start reading from a specific block (e.g., from ToC or paragraph click)
-  useEffect(() => {
-    if (!requestedPlayRequest?.blockKey || !ttsSegments.length) return;
-    const matchIndex = ttsSegments.findIndex(
+    if (!requestedPlayRequest?.blockKey || !segments.length) return;
+    const matchIndex = segments.findIndex(
       (s) => s.blockKey === requestedPlayRequest.blockKey
     );
     if (matchIndex !== -1) {
-      speakSegmentAt(matchIndex);
+      playSegmentAt(matchIndex);
     }
-  }, [requestedPlayRequest, ttsSegments, speakSegmentAt]);
-
-  const handlePlayPause = () => {
-    if (!speechSupported || !ttsSegments.length) return;
-
-    if (ttsStatus === "idle") {
-      speakSegmentAt(currentSegmentIndex || 0);
-    } else if (ttsStatus === "playing") {
-      window.speechSynthesis.pause();
-      statusRef.current = "paused";
-      setTtsStatus("paused");
-    } else if (ttsStatus === "paused") {
-      window.speechSynthesis.resume();
-      statusRef.current = "playing";
-      setTtsStatus("playing");
-    }
-  };
-
-  const handleStop = () => {
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-    }
-    statusRef.current = "idle";
-    indexRef.current = 0;
-    setTtsStatus("idle");
-    setCurrentSegmentIndex(0);
-    if (onActiveBlockChange) {
-      onActiveBlockChange(null);
-    }
-  };
-
-  const handlePrevSegment = () => {
-    const prevIdx = Math.max(0, currentSegmentIndex - 1);
-    speakSegmentAt(prevIdx);
-  };
-
-  const handleNextSegment = () => {
-    const nextIdx = Math.min(ttsSegments.length - 1, currentSegmentIndex + 1);
-    speakSegmentAt(nextIdx);
-  };
-
-  const handleChangeSpeed = (newSpeed) => {
-    setPlaybackRate(newSpeed);
-    rateRef.current = newSpeed;
-    if (ttsStatus === "playing") {
-      speakSegmentAt(currentSegmentIndex, newSpeed);
-    }
-  };
+  }, [requestedPlayRequest, segments, playSegmentAt]);
 
   // Font Scale Controls
   const currentFontScaleIndex = Math.max(
@@ -355,8 +192,8 @@ export default function ArticleReadingToolbar({
     }
   };
 
-  const activeSegment = ttsSegments[currentSegmentIndex] || ttsSegments[0];
-  const totalSegments = ttsSegments.length;
+  const activeSegment = segments[currentSegmentIndex] || segments[0];
+  const totalSegments = segments.length;
   const segmentProgressPercent =
     totalSegments > 0
       ? Math.round(((currentSegmentIndex + 1) / totalSegments) * 100)
@@ -372,19 +209,25 @@ export default function ArticleReadingToolbar({
             <>
               <button
                 type="button"
-                onClick={handlePlayPause}
+                onClick={togglePlayPause}
                 className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs md:text-sm font-bold transition-all cursor-pointer shadow-sm ${
                   ttsStatus === "playing"
                     ? "bg-[#D1BB9E] text-[#044f4f] hover:bg-[#c5ab89]"
                     : "bg-[#044f4f] text-white hover:bg-[#033b3b]"
                 }`}
               >
-                {ttsStatus === "playing" ? (
+                {ttsStatus === "loading" ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                    <span>প্রস্তুত হচ্ছে...</span>
+                  </>
+                ) : ttsStatus === "playing" ? (
                   <>
                     <svg
                       className="w-4 h-4"
                       fill="currentColor"
                       viewBox="0 0 20 20"
+                      aria-hidden="true"
                     >
                       <path
                         fillRule="evenodd"
@@ -400,6 +243,7 @@ export default function ArticleReadingToolbar({
                       className="w-4 h-4"
                       fill="currentColor"
                       viewBox="0 0 20 20"
+                      aria-hidden="true"
                     >
                       <path
                         fillRule="evenodd"
@@ -420,7 +264,7 @@ export default function ArticleReadingToolbar({
                 <div className="inline-flex items-center gap-1 bg-white border border-[#E2D9C8] rounded-lg p-1">
                   <button
                     type="button"
-                    onClick={handlePrevSegment}
+                    onClick={prevSegment}
                     disabled={currentSegmentIndex <= 0}
                     title="পূর্ববর্তী অনুচ্ছেদ"
                     aria-label="পূর্ববর্তী অনুচ্ছেদ"
@@ -443,7 +287,7 @@ export default function ArticleReadingToolbar({
 
                   <button
                     type="button"
-                    onClick={handleStop}
+                    onClick={stop}
                     title="পাঠ বন্ধ করুন"
                     aria-label="পাঠ বন্ধ করুন"
                     className="p-1.5 rounded hover:bg-red-50 text-red-600 cursor-pointer"
@@ -459,7 +303,7 @@ export default function ArticleReadingToolbar({
 
                   <button
                     type="button"
-                    onClick={handleNextSegment}
+                    onClick={nextSegment}
                     disabled={currentSegmentIndex >= totalSegments - 1}
                     title="পরবর্তী অনুচ্ছেদ"
                     aria-label="পরবর্তী অনুচ্ছেদ"
@@ -494,7 +338,7 @@ export default function ArticleReadingToolbar({
                   <button
                     key={spd.value}
                     type="button"
-                    onClick={() => handleChangeSpeed(spd.value)}
+                    onClick={() => changeSpeed(spd.value)}
                     className={`px-2 py-1 text-[11px] font-bold rounded-md transition-colors cursor-pointer ${
                       playbackRate === spd.value
                         ? "bg-[#044f4f] text-white"
@@ -508,7 +352,7 @@ export default function ArticleReadingToolbar({
             </>
           ) : (
             <span className="text-xs text-slate-500">
-              আপনার ব্রাউজারে অডিও পাঠ সুবিধা সমর্থিত নয়
+              পাঠ করার মতো কোনো অংশ পাওয়া যায়নি
             </span>
           )}
         </div>
@@ -636,15 +480,34 @@ export default function ArticleReadingToolbar({
         </div>
       </div>
 
+      {/* Playback Error Notice (only shown if synthesis fails) */}
+      {ttsError && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 px-4 md:px-5 py-2.5 bg-red-50 border-t border-red-200 text-xs text-red-800"
+        >
+          <span>{ttsError}</span>
+          <button
+            type="button"
+            onClick={clearTtsError}
+            className="text-xs font-bold text-red-700 hover:underline shrink-0 cursor-pointer"
+          >
+            বন্ধ করুন
+          </button>
+        </div>
+      )}
+
       {/* Live Read Out Loud Progress & Paragraph Tracker Bar */}
       {(ttsStatus !== "idle" || activeBlockKey) && totalSegments > 0 && (
         <div className="px-4 md:px-5 py-3 bg-[#044f4f] text-white border-t border-[#044f4f]">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2">
             <div className="flex items-center gap-2 text-xs">
               <span className="font-bold text-[#D1BB9E]">
-                {ttsStatus === "paused"
-                  ? "পাঠ বিরতিতে আছে:"
-                  : "এখন পাঠ করা হচ্ছে:"}
+                {ttsStatus === "loading"
+                  ? "অডিও প্রস্তুত করা হচ্ছে:"
+                  : ttsStatus === "paused"
+                    ? "পাঠ বিরতিতে আছে:"
+                    : "এখন পাঠ করা হচ্ছে:"}
               </span>
               <span className="font-medium text-white truncate max-w-md">
                 {activeSegment?.label || "অনুচ্ছেদ"}

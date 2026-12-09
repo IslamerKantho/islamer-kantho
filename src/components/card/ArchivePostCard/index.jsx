@@ -1,13 +1,15 @@
 import FormatterDate from "@/components/FormatterDate";
 import { imageBuilder } from "@/lib/sanity";
+import { estimateReadingTime } from "@/utils/banglaDate.utils";
 import Image from "next/image";
 import Link from "next/link";
 import { memo } from "react";
 import PropTypes from "prop-types";
 
-const ArchivePostCard = ({ article }) => {
+const ArchivePostCard = ({ article, variant = "card", priority = false }) => {
   if (!article) return null;
 
+  const isFeed = variant === "feed";
   const articleUrl = `/article/${article.slug}`;
   const categoryTitle =
     article?.category?.title ||
@@ -21,17 +23,28 @@ const ArchivePostCard = ({ article }) => {
     article?.date?.updatedAt ||
     article?.date?.createdAt ||
     article?.publishedAt;
+  const readingTime = estimateReadingTime(article?.excerpt || article?.title || "");
 
   const thumbnailUrl = article?.coverImage
     ? imageBuilder(article.coverImage).width(640).height(360).auto("format").url()
     : "/img/banner.jpg";
 
   return (
-    <article className="group flex flex-col h-full bg-white rounded-xl border border-slate-200/85 hover:border-secondary transition-colors duration-200 overflow-hidden">
-      {/* 1. Article Thumbnail (16:9 Aspect Ratio) */}
+    <article
+      className={
+        isFeed
+          ? "group flex flex-col sm:flex-row bg-white rounded-xl border border-slate-200/85 hover:border-secondary transition-colors duration-200 overflow-hidden"
+          : "group flex flex-col h-full bg-white rounded-xl border border-slate-200/85 hover:border-secondary transition-colors duration-200 overflow-hidden"
+      }
+    >
+      {/* 1. Article Thumbnail */}
       <Link
         href={articleUrl}
-        className="relative block w-full aspect-video bg-slate-100 overflow-hidden border-b-2 border-primary/80 no-underline"
+        className={
+          isFeed
+            ? "relative block w-full sm:w-[240px] md:w-[270px] shrink-0 aspect-video sm:aspect-auto sm:min-h-[175px] bg-slate-100 overflow-hidden border-b-2 sm:border-b-0 sm:border-r-2 border-primary/80 no-underline"
+            : "relative block w-full aspect-video bg-slate-100 overflow-hidden border-b-2 border-primary/80 no-underline"
+        }
         aria-label={article.title}
       >
         {thumbnailUrl ? (
@@ -39,7 +52,12 @@ const ArchivePostCard = ({ article }) => {
             src={thumbnailUrl}
             width={640}
             height={360}
-            sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
+            priority={priority}
+            sizes={
+              isFeed
+                ? "(max-width: 640px) 100vw, 270px"
+                : "(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
+            }
             alt={article.title || "প্রবন্ধের ছবি"}
             referrerPolicy="no-referrer"
             className="w-full h-full object-cover group-hover:scale-103 transition-transform duration-300"
@@ -52,7 +70,13 @@ const ArchivePostCard = ({ article }) => {
       </Link>
 
       {/* 2. Card Content Body: Unboxed Metadata Kicker, Title, Excerpt & Author Footer */}
-      <div className="flex flex-col flex-1 justify-between p-5">
+      <div
+        className={
+          isFeed
+            ? "flex flex-col flex-1 justify-between p-4 sm:p-5 min-w-0"
+            : "flex flex-col flex-1 justify-between p-5"
+        }
+      >
         <div>
           {/* Unboxed Inline Metadata Kicker (Zero-Pill Discipline) */}
           <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 mb-2">
@@ -77,10 +101,19 @@ const ArchivePostCard = ({ article }) => {
                 </span>
               </>
             )}
+
+            {readingTime && (
+              <>
+                <span aria-hidden="true" className="text-slate-300">
+                  ·
+                </span>
+                <span className="font-medium text-slate-500">{readingTime}</span>
+              </>
+            )}
           </div>
 
           {/* Article Title */}
-          <h3 className="m-0 mb-2.5 text-base md:text-[17px] font-bold leading-snug text-slate-900 group-hover:text-primary transition-colors">
+          <h3 className="m-0 mb-2 text-base md:text-[17px] font-bold leading-snug text-slate-900 group-hover:text-primary transition-colors">
             <Link
               href={articleUrl}
               className="no-underline text-inherit hover:text-primary block"
@@ -91,7 +124,13 @@ const ArchivePostCard = ({ article }) => {
 
           {/* Article Excerpt */}
           {article.excerpt && (
-            <p className="m-0 text-[13.5px] text-slate-600 leading-relaxed line-clamp-3">
+            <p
+              className={
+                isFeed
+                  ? "m-0 text-[13.5px] text-slate-600 leading-relaxed line-clamp-2"
+                  : "m-0 text-[13.5px] text-slate-600 leading-relaxed line-clamp-3"
+              }
+            >
               {article.excerpt}
             </p>
           )}
@@ -116,6 +155,8 @@ const ArchivePostCard = ({ article }) => {
 };
 
 ArchivePostCard.propTypes = {
+  variant: PropTypes.oneOf(["card", "feed"]),
+  priority: PropTypes.bool,
   article: PropTypes.shape({
     _id: PropTypes.string,
     title: PropTypes.string,

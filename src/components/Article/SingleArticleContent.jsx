@@ -1,12 +1,22 @@
 import { useMemo } from "react";
 import PropTypes from "prop-types";
-import markdownStyles from "../../styles/markdownStyles.module.css";
+import Image from "next/image";
 import BlockContent from "@sanity/block-content-to-react";
 import dynamic from "next/dynamic";
-import { sanityConfig } from "../../lib/sanity";
+import {
+  BookOpen,
+  Quote,
+  Info,
+  CheckCircle,
+  AlertTriangle,
+  Sparkles,
+} from "lucide-react";
+import { sanityConfig, imageBuilder } from "../../lib/sanity";
+import { buildBlockAnchorMap } from "../../utils/articleContent.utils";
+import markdownStyles from "../../styles/markdownStyles.module.css";
+
 const ReactPlayer = dynamic(() => import("react-player"), { ssr: false });
 
-// Prevent React 18.3+ function component defaultProps deprecation warning from @sanity/block-content-to-react
 if (BlockContent && BlockContent.defaultProps) {
   delete BlockContent.defaultProps;
 }
@@ -24,7 +34,6 @@ export default function SingleArticleContent({
   activeBlockKey = null,
   isReadingMode = false,
 }) {
-  // Ensure every block has a deterministic _key matching buildArticleReadingData
   const normalizedBlocks = useMemo(() => {
     if (!Array.isArray(content)) return [];
     return content.map((block, idx) => ({
@@ -32,6 +41,11 @@ export default function SingleArticleContent({
       _key: block?._key || `block-${idx}`,
     }));
   }, [content]);
+
+  const anchorMap = useMemo(
+    () => buildBlockAnchorMap(normalizedBlocks),
+    [normalizedBlocks]
+  );
 
   const serializers = useMemo(
     () => ({
@@ -48,13 +62,35 @@ export default function SingleArticleContent({
         justify: ({ children }) => (
           <span className="block text-justify w-full">{children}</span>
         ),
+        code: ({ children }) => (
+          <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[0.9em] text-primary">
+            {children}
+          </code>
+        ),
+        link: ({ children, mark }) => {
+          const href = mark?.href || "#";
+          const isExternal = /^https?:\/\//.test(href);
+          return (
+            <a
+              href={href}
+              {...(isExternal
+                ? { target: "_blank", rel: "noopener noreferrer nofollow" }
+                : {})}
+              className="text-primary underline underline-offset-2 hover:text-[#033b3b] font-medium"
+            >
+              {children}
+            </a>
+          );
+        },
       },
       types: {
         block: (props) => {
           const { node, children } = props;
           const style = node?.style || "normal";
           const blockKey = node?._key;
-          const anchorId = blockKey ? `article-block-${blockKey}` : undefined;
+          const anchorId =
+            (blockKey && anchorMap[blockKey]) ||
+            (blockKey ? `article-block-${blockKey}` : undefined);
           const isActive = Boolean(blockKey && activeBlockKey === blockKey);
 
           const activeHighlightClass = isActive
@@ -93,7 +129,7 @@ export default function SingleArticleContent({
             return (
               <blockquote
                 id={anchorId}
-                className={`scroll-mt-24 ${activeHighlightClass}`}
+                className={`scroll-mt-24 border-l-4 border-primary bg-primary/5 px-6 py-4 italic rounded-r-lg ${activeHighlightClass}`}
               >
                 {children}
               </blockquote>
@@ -108,33 +144,101 @@ export default function SingleArticleContent({
         },
         quranVerse: ({ node }) => {
           const blockKey = node?._key;
-          const anchorId = blockKey ? `article-block-${blockKey}` : undefined;
+          const anchorId =
+            (blockKey && anchorMap[blockKey]) ||
+            (blockKey ? `article-block-${blockKey}` : undefined);
           const isActive = Boolean(blockKey && activeBlockKey === blockKey);
+          const surahLabel = node.surahInfo || node.source;
+          const translationText = node.translation || node.banglaTranslation;
 
           return (
             <div
               id={anchorId}
-              className={`hadith my-10 relative px-4 md:px-0 scroll-mt-24 transition-all duration-300 ${
+              className={`my-8 rounded-xl border border-primary/30 bg-primary/5 p-6 shadow-xs relative overflow-hidden scroll-mt-24 transition-all duration-300 ${
                 isReadingMode ? "max-w-[580px] mx-auto" : ""
-              } ${isActive ? "ring-2 ring-[#044f4f] rounded-xl" : ""}`}
+              } ${isActive ? "ring-2 ring-primary" : ""}`}
             >
+              <div
+                className="absolute top-0 right-0 transform translate-x-4 -translate-y-4 text-primary/5 pointer-events-none"
+                aria-hidden="true"
+              >
+                <BookOpen className="w-32 h-32" />
+              </div>
+
+              {surahLabel && (
+                <div className="inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1 text-xs font-semibold text-white mb-4">
+                  <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{surahLabel}</span>
+                </div>
+              )}
+
               {node.arabicText && (
                 <p
-                  className="text-right text-xl leading-[2.2]! mb-3 font-bold!"
+                  className="text-right text-2xl sm:text-3xl leading-[2.2]! mb-3 font-medium select-all text-slate-900"
                   lang="ar"
                   dir="rtl"
                 >
                   {node.arabicText}
                 </p>
               )}
-              {node.translation && (
-                <p className="mb-0! text-[15px]! leading-relaxed font-bold! italic">
-                  &ldquo;{node.translation}&rdquo;
+
+              {translationText && (
+                <div className="mt-4 pt-4 border-t border-primary/20">
+                  <p className="mb-0! text-[15px]! leading-relaxed font-semibold text-slate-800">
+                    <strong className="text-primary font-bold">অনুবাদ: </strong>
+                    &ldquo;{translationText}&rdquo;
+                  </p>
+                </div>
+              )}
+            </div>
+          );
+        },
+        hadith: ({ node }) => {
+          const blockKey = node?._key;
+          const anchorId =
+            (blockKey && anchorMap[blockKey]) ||
+            (blockKey ? `article-block-${blockKey}` : undefined);
+          const isActive = Boolean(blockKey && activeBlockKey === blockKey);
+          const banglaText = node.banglaText || node.translation;
+
+          return (
+            <div
+              id={anchorId}
+              className={`my-8 rounded-xl border border-[#E2D9C8] bg-[#FAF8F5] p-6 shadow-xs relative scroll-mt-24 transition-all duration-300 ${
+                isReadingMode ? "max-w-[580px] mx-auto" : ""
+              } ${isActive ? "ring-2 ring-primary" : ""}`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-primary">
+                  <Sparkles className="w-4 h-4" aria-hidden="true" />
+                  <span>হাদিস শরিফ</span>
+                </div>
+                {node.source && (
+                  <span className="rounded bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary">
+                    {node.source}
+                  </span>
+                )}
+              </div>
+
+              {node.narrator && (
+                <p className="text-xs text-slate-600 mb-2 italic">
+                  হজরত {node.narrator} (রা.) থেকে বর্ণিত:
                 </p>
               )}
-              {node.source && (
-                <p className="text-xs! font-semibold opacity-80 mt-3">
-                  — {node.source}
+
+              {node.arabicText && (
+                <p
+                  dir="rtl"
+                  lang="ar"
+                  className="text-xl sm:text-2xl leading-[2]! text-right text-slate-900 font-medium my-2"
+                >
+                  {node.arabicText}
+                </p>
+              )}
+
+              {banglaText && (
+                <p className="mt-3 mb-0! text-base text-slate-800 leading-relaxed border-l-2 border-primary pl-3 italic">
+                  {banglaText}
                 </p>
               )}
             </div>
@@ -142,37 +246,185 @@ export default function SingleArticleContent({
         },
         callout: ({ node }) => {
           const blockKey = node?._key;
-          const anchorId = blockKey ? `article-block-${blockKey}` : undefined;
+          const anchorId =
+            (blockKey && anchorMap[blockKey]) ||
+            (blockKey ? `article-block-${blockKey}` : undefined);
           const isActive = Boolean(blockKey && activeBlockKey === blockKey);
+          const bodyText = node.content || node.text;
 
-          const typeStyles = {
-            info: "bg-blue-50/90 border-blue-200 text-blue-950",
-            warning: "bg-amber-50/90 border-amber-200 text-amber-950",
-            tip: "bg-emerald-50/90 border-emerald-200 text-emerald-950",
-            note: "bg-slate-50 border-slate-200 text-slate-900",
+          const calloutStyles = {
+            info: {
+              wrapper: "bg-blue-50/80 border-blue-200 text-blue-950",
+              heading: "text-blue-900",
+              icon: <Info className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" aria-hidden="true" />,
+            },
+            success: {
+              wrapper: "bg-emerald-50/80 border-emerald-200 text-emerald-950",
+              heading: "text-emerald-900",
+              icon: (
+                <CheckCircle
+                  className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5"
+                  aria-hidden="true"
+                />
+              ),
+            },
+            warning: {
+              wrapper: "bg-amber-50/80 border-amber-200 text-amber-950",
+              heading: "text-amber-900",
+              icon: (
+                <AlertTriangle
+                  className="w-5 h-5 text-amber-600 shrink-0 mt-0.5"
+                  aria-hidden="true"
+                />
+              ),
+            },
+            tip: {
+              wrapper: "bg-primary/5 border-primary/30 text-slate-900",
+              heading: "text-primary",
+              icon: (
+                <Sparkles
+                  className="w-5 h-5 text-primary shrink-0 mt-0.5"
+                  aria-hidden="true"
+                />
+              ),
+            },
+            note: {
+              wrapper: "bg-slate-50 border-slate-200 text-slate-900",
+              heading: "text-slate-900",
+              icon: <Info className="w-5 h-5 text-slate-600 shrink-0 mt-0.5" aria-hidden="true" />,
+            },
           };
+
+          const style = calloutStyles[node.type] || calloutStyles.info;
+
           return (
             <div
               id={anchorId}
-              className={`my-6 p-5 md:p-6 rounded-xl border shadow-sm scroll-mt-24 transition-all duration-300 ${
+              className={`my-6 flex gap-3.5 p-4 sm:p-5 rounded-xl border shadow-xs scroll-mt-24 transition-all duration-300 ${
                 isReadingMode ? "max-w-[580px] mx-auto" : ""
-              } ${typeStyles[node.type] || typeStyles.info} ${
-                isActive ? "ring-2 ring-[#044f4f]" : ""
+              } ${style.wrapper} ${isActive ? "ring-2 ring-primary" : ""}`}
+            >
+              {style.icon}
+              <div className="space-y-1 text-sm">
+                {node.title && (
+                  <h4 className={`font-bold text-base m-0 ${style.heading}`}>
+                    {node.title}
+                  </h4>
+                )}
+                {bodyText && (
+                  <p className="text-sm md:text-base leading-relaxed m-0">
+                    {bodyText}
+                  </p>
+                )}
+              </div>
+            </div>
+          );
+        },
+        pullQuote: ({ node }) => {
+          const blockKey = node?._key;
+          const anchorId =
+            (blockKey && anchorMap[blockKey]) ||
+            (blockKey ? `article-block-${blockKey}` : undefined);
+
+          return (
+            <div
+              id={anchorId}
+              className={`my-8 text-center px-4 sm:px-10 py-6 border-y border-slate-200 scroll-mt-24 ${
+                isReadingMode ? "max-w-[580px] mx-auto" : ""
               }`}
             >
-              {node.title && (
-                <h4 className="font-bold text-lg mb-2">{node.title}</h4>
+              <Quote
+                className="w-8 h-8 mx-auto text-primary/40 mb-2"
+                aria-hidden="true"
+              />
+              {node.quote && (
+                <p className="text-xl sm:text-2xl italic text-slate-900 leading-relaxed m-0">
+                  {node.quote}
+                </p>
               )}
-              <p className="text-sm md:text-base leading-relaxed">
-                {node.content}
-              </p>
+              {node.author && (
+                <p className="mt-3 text-xs sm:text-sm font-semibold text-slate-600 mb-0">
+                  — {node.author}
+                </p>
+              )}
+            </div>
+          );
+        },
+        image: ({ node }) => {
+          if (!node?.asset && !node?.url) return null;
+          const imgUrl = node.url
+            ? node.url
+            : imageBuilder(node).width(1200).auto("format").url();
+          return (
+            <figure
+              className={`my-8 ${isReadingMode ? "max-w-[580px] mx-auto" : ""}`}
+            >
+              <div className="relative aspect-[16/10] w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-100">
+                <Image
+                  src={imgUrl}
+                  alt={node.alt || "প্রবন্ধের ছবি"}
+                  fill
+                  sizes="(max-width: 768px) 100vw, 760px"
+                  className="object-cover"
+                />
+              </div>
+              {node.caption && (
+                <figcaption className="mt-2 text-center text-xs sm:text-sm text-slate-500">
+                  {node.caption}
+                </figcaption>
+              )}
+            </figure>
+          );
+        },
+        code: ({ node }) => {
+          if (!node?.code) return null;
+          return (
+            <div
+              className={`my-6 overflow-hidden rounded-lg border border-slate-200 ${
+                isReadingMode ? "max-w-[580px] mx-auto" : ""
+              }`}
+            >
+              {node.filename && (
+                <div className="border-b border-slate-200 bg-slate-50 px-4 py-2 text-xs text-slate-600 font-mono">
+                  {node.filename}
+                </div>
+              )}
+              <pre className="overflow-x-auto bg-slate-900 p-4 text-xs sm:text-sm text-white m-0">
+                <code>{node.code}</code>
+              </pre>
             </div>
           );
         },
         youtube: ({ node }) => {
+          if (node?.videoId && !node?.url) {
+            return (
+              <figure
+                className={`my-8 ${isReadingMode ? "max-w-[580px] mx-auto" : ""}`}
+              >
+                <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-slate-200 bg-black shadow-lg">
+                  <iframe
+                    src={`https://www.youtube-nocookie.com/embed/${node.videoId}`}
+                    title={node.title || "YouTube video"}
+                    className="absolute inset-0 h-full w-full"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                    loading="lazy"
+                  />
+                </div>
+                {(node.caption || node.title) && (
+                  <figcaption className="text-center text-xs md:text-sm text-gray-500 mt-2.5 font-medium">
+                    {node.caption || node.title}
+                  </figcaption>
+                )}
+              </figure>
+            );
+          }
+
           if (!node?.url) return null;
           return (
-            <figure className={`my-8 ${isReadingMode ? "max-w-[580px] mx-auto" : ""}`}>
+            <figure
+              className={`my-8 ${isReadingMode ? "max-w-[580px] mx-auto" : ""}`}
+            >
               <div className="relative w-full aspect-video rounded-2xl overflow-hidden bg-black shadow-lg border border-gray-200">
                 <div className="absolute inset-0 w-full h-full">
                   <ReactPlayer
@@ -228,7 +480,7 @@ export default function SingleArticleContent({
         ),
       },
     }),
-    [activeBlockKey, isReadingMode]
+    [activeBlockKey, isReadingMode, anchorMap]
   );
 
   const style = {
@@ -261,4 +513,3 @@ SingleArticleContent.propTypes = {
   activeBlockKey: PropTypes.string,
   isReadingMode: PropTypes.bool,
 };
-
