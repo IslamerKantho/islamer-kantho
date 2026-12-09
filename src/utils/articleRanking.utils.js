@@ -4,24 +4,61 @@
  * feed and Top Article Ranking sidebar widget.
  */
 
+const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+function parseEpochMs(rawValue) {
+  if (!rawValue || typeof rawValue !== "string") return 0;
+  const parsed = Date.parse(rawValue.trim());
+  return Number.isNaN(parsed) ? 0 : parsed;
+}
+
+function getCreatedTimestamp(post) {
+  return parseEpochMs(
+    post?.date?.createdAt || post?._createdAt || post?.createdAt
+  );
+}
+
 /**
- * Extracts the canonical publication timestamp (epoch ms) for an article.
- * Prefers `publishedAt`, then falls back to `date.updatedAt` or `date.createdAt`.
+ * Extracts the canonical publication timestamp (epoch ms) for an article,
+ * combining both date and time of publish.
+ *
+ * Priority:
+ * 1. `publishedAt` (if date-only YYYY-MM-DD and `createdAt` shares the same UTC date, uses `createdAt` time)
+ * 2. `date.createdAt` / `_createdAt`
+ * 3. `date.updatedAt` / `_updatedAt`
  *
  * @param {Object} post
  * @returns {number} Epoch milliseconds (0 if invalid/missing)
  */
 export function getArticleTimestamp(post) {
-  const rawDate =
-    post?.publishedAt || post?.date?.updatedAt || post?.date?.createdAt;
-  if (!rawDate) return 0;
-  const parsed = Date.parse(rawDate);
-  return Number.isNaN(parsed) ? 0 : parsed;
+  const rawPublished =
+    typeof post?.publishedAt === "string" ? post.publishedAt.trim() : "";
+  const createdMs = getCreatedTimestamp(post);
+
+  if (rawPublished) {
+    const publishedMs = parseEpochMs(rawPublished);
+    if (publishedMs > 0) {
+      if (DATE_ONLY_PATTERN.test(rawPublished) && createdMs > 0) {
+        const createdIsoDate = new Date(createdMs).toISOString().slice(0, 10);
+        if (createdIsoDate === rawPublished) {
+          return createdMs;
+        }
+      }
+      return publishedMs;
+    }
+  }
+
+  if (createdMs > 0) return createdMs;
+
+  return parseEpochMs(
+    post?.date?.updatedAt || post?._updatedAt || post?.updatedAt
+  );
 }
 
 /**
- * Sorts articles strictly chronologically from newest (top) to oldest (bottom),
- * deduplicating by slug or _id when present.
+ * Sorts articles strictly chronologically from newest (top) to oldest (bottom)
+ * by publication date and time, breaking identical timestamp ties via creation
+ * time descending and deduplicating by slug or _id when present.
  *
  * @param {Array<Object>} posts
  * @returns {Array<Object>}
@@ -41,9 +78,11 @@ export function sortArticlesChronologically(posts = []) {
     unique.push(post);
   }
 
-  return unique.sort(
-    (a, b) => getArticleTimestamp(b) - getArticleTimestamp(a)
-  );
+  return unique.sort((a, b) => {
+    const publishDiff = getArticleTimestamp(b) - getArticleTimestamp(a);
+    if (publishDiff !== 0) return publishDiff;
+    return getCreatedTimestamp(b) - getCreatedTimestamp(a);
+  });
 }
 
 /**

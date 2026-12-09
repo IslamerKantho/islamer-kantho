@@ -739,7 +739,8 @@ export async function getAllPosts(preview = false, offset, limit, category) {
             p.categories?.some((c) => c.slug === category)
         )
       : MOCK_POSTS;
-    const sliced = filtered.slice(offsetValue, offsetValue + limitValue + 1);
+    const sorted = sortArticlesChronologically(filtered);
+    const sliced = sorted.slice(offsetValue, offsetValue + limitValue + 1);
     const isPaginate = sliced.length > limitValue;
     const pageItems = sliced.slice(0, limitValue);
     return {
@@ -759,7 +760,7 @@ export async function getAllPosts(preview = false, offset, limit, category) {
       ? `&& $category in (categories[]->slug.current)`
       : "";
     const range = `[${offsetValue}...${offsetValue + limitValue + 1}]`;
-    const query = `*[_type == "post" ${categoryClause}] | order(publishedAt desc) {
+    const query = `*[_type == "post" ${categoryClause}] | order(coalesce(publishedAt, _createdAt) desc, _createdAt desc) {
       ${postCardFields}
     } ${range}`;
 
@@ -800,7 +801,9 @@ export async function getAllPostsByCategory(preview, category, range) {
         p.category?.slug === category ||
         p.categories?.some((c) => c.slug === category)
     );
-    const list = filtered.length > 0 ? filtered : MOCK_POSTS;
+    const list = sortArticlesChronologically(
+      filtered.length > 0 ? filtered : MOCK_POSTS
+    );
     return {
       length: list.length,
       data: getUniquePosts(list.slice(sliceStart, sliceEnd)),
@@ -815,7 +818,7 @@ export async function getAllPostsByCategory(preview, category, range) {
     const dataRange = (n) => (n ? `[${n[0]}...${n[1]}]` : `[]`);
     const filter = `_type == "post" && $category in (categories[]->slug.current)`;
     const query = `{
-      "data": *[${filter}] | order(publishedAt desc){
+      "data": *[${filter}] | order(coalesce(publishedAt, _createdAt) desc, _createdAt desc){
         ${postCardFields}
       } ${dataRange(range)},
       "length": count(*[${filter}])
@@ -829,7 +832,7 @@ export async function getAllPostsByCategory(preview, category, range) {
     });
     return {
       length: results?.length || 0,
-      data: getUniquePosts(results?.data || []),
+      data: sortArticlesChronologically(getUniquePosts(results?.data || [])),
     };
   } catch {
     return getFallback();

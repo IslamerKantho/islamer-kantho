@@ -66,7 +66,7 @@ const ArticlePreviewGrid = ({
 
       // If switched back to "all", restore initial posts first and fetch full list if needed
       if (categorySlug === "all") {
-        setArticles(posts || []);
+        setArticles(sortArticlesChronologically(posts || []));
         setCanPaginate(Boolean(isPaginate));
         setOffset(initialOffset || (posts?.length ?? 0));
         return;
@@ -80,7 +80,7 @@ const ArticlePreviewGrid = ({
       )
         .then((res) => res.json())
         .then((result) => {
-          setArticles(result?.data || []);
+          setArticles(sortArticlesChronologically(result?.data || []));
           setCanPaginate(Boolean(result?.isPaginate));
           setOffset(result?.offset || (result?.data?.length ?? 0));
           setFilterLoading(false);
@@ -92,7 +92,7 @@ const ArticlePreviewGrid = ({
               p?.category?.slug === categorySlug ||
               p?.categories?.some((c) => c?.slug === categorySlug)
           );
-          setArticles(clientFiltered);
+          setArticles(sortArticlesChronologically(clientFiltered));
           setCanPaginate(false);
           setFilterLoading(false);
         });
@@ -121,13 +121,9 @@ const ArticlePreviewGrid = ({
       .then((res) => res.json())
       .then((result) => {
         if (result?.data) {
-          setArticles((prev) => {
-            const existingSlugs = new Set(prev.map((item) => item.slug));
-            const uniqueNew = result.data.filter(
-              (item) => !existingSlugs.has(item.slug)
-            );
-            return [...prev, ...uniqueNew];
-          });
+          setArticles((prev) =>
+            sortArticlesChronologically([...prev, ...result.data])
+          );
           setCanPaginate(Boolean(result.isPaginate));
           setOffset(result.offset);
         }
