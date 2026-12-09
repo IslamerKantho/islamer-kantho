@@ -18,12 +18,60 @@ function getCreatedTimestamp(post) {
   );
 }
 
+function isSameCalendarDay(dateOnlyStr, epochMs) {
+  if (!DATE_ONLY_PATTERN.test(dateOnlyStr) || !epochMs) return false;
+  const utcDate = new Date(epochMs).toISOString().slice(0, 10);
+  if (utcDate === dateOnlyStr) return true;
+  // Also match Asia/Dhaka (UTC+6) calendar date for late-night UTC / morning BD publishes
+  const bstDate = new Date(epochMs + 6 * 3600 * 1000)
+    .toISOString()
+    .slice(0, 10);
+  return bstDate === dateOnlyStr;
+}
+
+/**
+ * Resolves the canonical ISO publication date/time string for an article,
+ * matching the exact priority used for chronological sorting.
+ *
+ * @param {Object} post
+ * @returns {string|null}
+ */
+export function getArticlePublishDateString(post) {
+  const rawPublished =
+    typeof post?.publishedAt === "string" ? post.publishedAt.trim() : "";
+  const rawCreated =
+    (typeof post?.date?.createdAt === "string" && post.date.createdAt.trim()) ||
+    (typeof post?._createdAt === "string" && post._createdAt.trim()) ||
+    (typeof post?.createdAt === "string" && post.createdAt.trim()) ||
+    "";
+  const createdMs = parseEpochMs(rawCreated);
+
+  if (rawPublished) {
+    const publishedMs = parseEpochMs(rawPublished);
+    if (publishedMs > 0) {
+      if (isSameCalendarDay(rawPublished, createdMs)) {
+        return rawCreated;
+      }
+      return rawPublished;
+    }
+  }
+
+  if (createdMs > 0) return rawCreated;
+
+  const rawUpdated =
+    (typeof post?.date?.updatedAt === "string" && post.date.updatedAt.trim()) ||
+    (typeof post?._updatedAt === "string" && post._updatedAt.trim()) ||
+    (typeof post?.updatedAt === "string" && post.updatedAt.trim()) ||
+    "";
+  return parseEpochMs(rawUpdated) > 0 ? rawUpdated : null;
+}
+
 /**
  * Extracts the canonical publication timestamp (epoch ms) for an article,
  * combining both date and time of publish.
  *
  * Priority:
- * 1. `publishedAt` (if date-only YYYY-MM-DD and `createdAt` shares the same UTC date, uses `createdAt` time)
+ * 1. `publishedAt` (if date-only YYYY-MM-DD and `createdAt` shares the same UTC or BST date, uses `createdAt` time)
  * 2. `date.createdAt` / `_createdAt`
  * 3. `date.updatedAt` / `_updatedAt`
  *
@@ -31,28 +79,8 @@ function getCreatedTimestamp(post) {
  * @returns {number} Epoch milliseconds (0 if invalid/missing)
  */
 export function getArticleTimestamp(post) {
-  const rawPublished =
-    typeof post?.publishedAt === "string" ? post.publishedAt.trim() : "";
-  const createdMs = getCreatedTimestamp(post);
-
-  if (rawPublished) {
-    const publishedMs = parseEpochMs(rawPublished);
-    if (publishedMs > 0) {
-      if (DATE_ONLY_PATTERN.test(rawPublished) && createdMs > 0) {
-        const createdIsoDate = new Date(createdMs).toISOString().slice(0, 10);
-        if (createdIsoDate === rawPublished) {
-          return createdMs;
-        }
-      }
-      return publishedMs;
-    }
-  }
-
-  if (createdMs > 0) return createdMs;
-
-  return parseEpochMs(
-    post?.date?.updatedAt || post?._updatedAt || post?.updatedAt
-  );
+  const canonical = getArticlePublishDateString(post);
+  return canonical ? parseEpochMs(canonical) : 0;
 }
 
 /**

@@ -1,5 +1,6 @@
 import FormatterDate from "@/components/FormatterDate";
 import { imageBuilder } from "@/lib/sanity";
+import { getArticlePublishDateString } from "@/utils/articleRanking.utils";
 import { estimateReadingTime } from "@/utils/banglaDate.utils";
 import Image from "next/image";
 import Link from "next/link";
@@ -19,10 +20,7 @@ const ArchivePostCard = ({ article, variant = "card", priority = false }) => {
     article?.category?.slug ||
     article?.categories?.[0]?.slug ||
     "";
-  const publishDate =
-    article?.publishedAt ||
-    article?.date?.createdAt ||
-    article?.date?.updatedAt;
+  const publishDate = getArticlePublishDateString(article);
   const readingTime = estimateReadingTime(article?.excerpt || article?.title || "");
 
   const thumbnailUrl = article?.coverImage

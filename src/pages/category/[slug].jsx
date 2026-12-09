@@ -4,13 +4,20 @@ import Layout from "../../components/Layout";
 import { getAllPosts, getSiteSettings } from "@/services/sanity.service";
 import ArticlePreviewGrid from "@/components/Block/ArticlePreviewGrid";
 import BlockPageHeader from "../../components/Block/BlockPageHeader";
+import { sortArticlesChronologically } from "@/utils/articleRanking.utils";
 
 const PageArticles = ({ data, slug, settings, preview }) => {
-  const [articles, setArticles] = useState(data || {});
+  const [articles, setArticles] = useState(() => ({
+    ...(data || {}),
+    data: sortArticlesChronologically(data?.data || []),
+  }));
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    setArticles(data || {});
+    setArticles({
+      ...(data || {}),
+      data: sortArticlesChronologically(data?.data || []),
+    });
   }, [data, slug]);
 
   const categoryTitle =
@@ -64,12 +71,15 @@ const PageArticles = ({ data, slug, settings, preview }) => {
     fetch(`/api/articles?offset=${articles.offset}&limit=12&category=${slug}`)
       .then((data) => data.json())
       .then((data) => {
-        setArticles({
-          ...articles,
-          data: [...articles.data, ...data.data],
+        setArticles((prev) => ({
+          ...prev,
+          data: sortArticlesChronologically([
+            ...(prev?.data || []),
+            ...(data?.data || []),
+          ]),
           isPaginate: data.isPaginate,
           offset: data.offset,
-        });
+        }));
         setLoading(false);
       })
       .catch(() => {
