@@ -1,9 +1,15 @@
 import SEO, { SITE_CONFIG } from "../components/SEO";
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import TrendingPosts from "../components/Block/TrendingPosts";
 import HeroBanner from "../components/HeroBanner";
 import Layout from "../components/Layout";
 import ArticlePreviewGrid from "../components/Block/ArticlePreviewGrid";
+import {
+  SidebarFeatureBanner,
+  ArticleRankingWidget,
+  PinnedLinksWidget,
+} from "../components/Widgets";
+import { sortArticlesChronologically } from "../utils/articleRanking.utils";
 import {
   getAllPosts,
   getFeaturedPost,
@@ -54,30 +60,51 @@ export default function Home({
 }) {
   const [featuredPost] = useState(featuredPosts);
   const [recommendedPost] = useState(recommendedPosts);
-  const [recentArticles, setRecentArticles] = useState(allPosts);
+  const [recentArticles, setRecentArticles] = useState(() => ({
+    ...(allPosts || {}),
+    data: sortArticlesChronologically(allPosts?.data || []),
+  }));
   const [loading, setLoading] = useState(false);
 
   /**
-   * Load More Handler
+   * Load More Handler (appends older articles in strict descending chronological order)
    */
   const loadMoreHandler = useCallback(() => {
     setLoading(true);
     fetch(`/api/articles?offset=${recentArticles.offset}&limit=9`)
       .then((data) => data.json())
       .then((data) => {
-        setRecentArticles({
-          ...recentArticles,
-          data: [...recentArticles.data, ...data.data],
+        setRecentArticles((prev) => ({
+          ...prev,
+          data: sortArticlesChronologically([
+            ...(prev?.data || []),
+            ...(data?.data || []),
+          ]),
           isPaginate: data.isPaginate,
           offset: data.offset,
-        });
+        }));
         setLoading(false);
       })
       .catch(() => {
         console.error("Something wrong!");
         setLoading(false);
       });
-  }, [recentArticles]);
+  }, [recentArticles.offset]);
+
+  const rankingPosts = useMemo(() => {
+    const merged = [
+      ...(Array.isArray(featuredPost) ? featuredPost : []),
+      ...(Array.isArray(recommendedPost) ? recommendedPost : []),
+      ...(Array.isArray(recentArticles?.data) ? recentArticles.data : []),
+    ];
+    const seen = new Set();
+    return merged.filter((item) => {
+      const key = item?.slug || item?._id;
+      if (!key || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }, [featuredPost, recommendedPost, recentArticles]);
 
   return (
     <>
@@ -98,20 +125,34 @@ export default function Home({
         <BlockBanner />
         <DottedDivider />
 
-        {/* Responsive 3-Column Article Preview Grid Section */}
+        {/* Responsive Homepage Main Chronological Feed + Sidebar Widgets */}
         <section className="w-full py-10 md:py-14">
           <div className="container">
-            <ArticlePreviewGrid
-              title="সাম্প্রতিক লেখাসমূহ"
-              subtitle="ইসলামের কন্ঠে প্রকাশিত সর্বশেষ প্রবন্ধ, তাফসীর, হাদীস ও জীবন জিজ্ঞাসা"
-              posts={recentArticles?.data || []}
-              isPaginate={recentArticles?.isPaginate}
-              initialOffset={recentArticles?.offset || 9}
-              pageSize={9}
-              showCategoryFilter={true}
-              loading={loading}
-              onLoadMore={loadMoreHandler}
-            />
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+              <div className="lg:col-span-8 min-w-0">
+                <ArticlePreviewGrid
+                  title="সাম্প্রতিক লেখাসমূহ"
+                  subtitle="ইসলামের কন্ঠে প্রকাশিত সর্বশেষ প্রবন্ধ, তাফসীর, হাদীস ও জীবন জিজ্ঞাসা"
+                  posts={recentArticles?.data || []}
+                  isPaginate={recentArticles?.isPaginate}
+                  initialOffset={recentArticles?.offset || 9}
+                  pageSize={9}
+                  showCategoryFilter={false}
+                  variant="feed"
+                  loading={loading}
+                  onLoadMore={loadMoreHandler}
+                />
+              </div>
+
+              <aside
+                aria-label="হোমপেজ সাইডবার উইজেটসমূহ"
+                className="lg:col-span-4 w-full min-w-0 space-y-6 lg:sticky lg:top-14"
+              >
+                <SidebarFeatureBanner banner={settings?.sidebarFeatureBanner} />
+                <ArticleRankingWidget posts={rankingPosts} />
+                <PinnedLinksWidget links={settings?.pinnedLinks} />
+              </aside>
+            </div>
           </div>
         </section>
       </Layout>

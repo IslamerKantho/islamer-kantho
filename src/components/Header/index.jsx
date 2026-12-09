@@ -5,7 +5,7 @@ import SecondaryNavbar from "./SecondaryNavbar";
 const Header = () => {
   return (
     <>
-      <header className="relative z-30 w-full max-w-full bg-primary text-white">
+      <header className="relative w-full max-w-full bg-primary text-white">
         {/* Responsive Navigation Menu with Primary Background & Secondary/White Highlights */}
         <NavigationMenu />
       </header>

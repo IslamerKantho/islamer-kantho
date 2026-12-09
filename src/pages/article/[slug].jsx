@@ -8,11 +8,13 @@ import ArticleHeader from "../../components/Article/ArticleHeader";
 import SingleArticleContent from "../../components/Article/SingleArticleContent";
 import ReadingProgressBar from "../../components/Article/ReadingProgressBar";
 import ArticleTableOfContents from "../../components/Article/ArticleTableOfContents";
+import TableOfContents from "../../components/Article/TableOfContents";
+import AudioReader from "../../components/Article/AudioReader";
 import Layout from "../../components/Layout";
 import { getAllPostsWithSlug, getPostAndMorePosts, getSiteSettings } from "@/services/sanity.service";
 import { imageBuilder } from "@/lib/sanity";
 import SocialShare from "../../components/Article/SocialShare";
-import { buildArticleReadingData } from "../../utils/articleContent.utils";
+import { buildArticleReadingData, extractToc } from "../../utils/articleContent.utils";
 
 const ArticleReadingToolbar = dynamic(
   () => import("../../components/Article/ArticleReadingToolbar")
@@ -68,9 +70,14 @@ export default function Post({ className, post, morePosts, settings, preview, ..
     }
   }, []);
 
-  const { ttsSegments, tocItems, verseItems } = useMemo(
+  const { ttsSegments, tocItems, verseItems, audioChunks } = useMemo(
     () => buildArticleReadingData(post),
     [post]
+  );
+
+  const headingToc = useMemo(
+    () => extractToc(post?.body || []),
+    [post?.body]
   );
 
   const handleJumpToBlock = useCallback((blockKey, anchorId) => {
@@ -85,13 +92,16 @@ export default function Post({ className, post, morePosts, settings, preview, ..
 
   const handlePlayFromBlock = useCallback((blockKey) => {
     setRequestedPlayRequest({ blockKey, timestamp: Date.now() });
+    const matched = tocItems.find((item) => item.blockKey === blockKey) ||
+      verseItems.find((item) => item.blockKey === blockKey);
+    const targetId = matched?.anchorId || `article-block-${blockKey}`;
     if (typeof document !== "undefined") {
-      const target = document.getElementById(`article-block-${blockKey}`);
+      const target = document.getElementById(targetId);
       if (target) {
         target.scrollIntoView({ behavior: "smooth", block: "center" });
       }
     }
-  }, []);
+  }, [tocItems, verseItems]);
 
   const articleUrl = post?.slug ? `${SITE_CONFIG.domain}/article/${post.slug}` : SITE_CONFIG.domain;
   const imageUrl = post?.coverImage
@@ -172,10 +182,11 @@ export default function Post({ className, post, morePosts, settings, preview, ..
             jsonLd={articleJsonLd}
           />
 
-          {/* Top Fixed Scroll-Based Progress Bar & Floating Scroll-to-Top Indicator (Only in Reading Mode) */}
-          {isReadingMode && (
-            <ReadingProgressBar targetId="article-reading-container" />
-          )}
+          {/* Top Fixed Scroll-Based Progress Bar & Floating Scroll-to-Top Indicator */}
+          <ReadingProgressBar
+            targetId="article-reading-container"
+            showFloatingButton={isReadingMode}
+          />
 
           <article
             className={`${className || ""} transition-colors duration-300 ${
@@ -236,8 +247,8 @@ export default function Post({ className, post, morePosts, settings, preview, ..
                     isReadingMode ? "max-w-[680px]" : "max-w-4xl"
                   }`}
                 >
-                  {/* Read Out Loud Audio Player, Editorial Comfort Toolbar & Table of Contents (Only in Reading Mode) */}
-                  {isReadingMode && (
+                  {/* Audio Reader & Table of Contents */}
+                  {isReadingMode ? (
                     <>
                       <ArticleReadingToolbar
                         post={post}
@@ -256,6 +267,11 @@ export default function Post({ className, post, morePosts, settings, preview, ..
                         onJumpToBlock={handleJumpToBlock}
                         onPlayFromBlock={handlePlayFromBlock}
                       />
+                    </>
+                  ) : (
+                    <>
+                      <AudioReader chunks={audioChunks} className="mb-6" />
+                      <TableOfContents entries={headingToc} />
                     </>
                   )}
 
