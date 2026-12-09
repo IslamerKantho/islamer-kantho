@@ -17,7 +17,10 @@ import {
   toBanglaDigits,
   formatBanglaDate,
 } from "@/utils/banglaDate.utils";
-import { rankArticles } from "@/utils/articleRanking.utils";
+import {
+  getArticlePublishDateString,
+  rankArticles,
+} from "@/utils/articleRanking.utils";
 
 export function ArticleRankingWidget({ posts = [], className }) {
   const [activeTab, setActiveTab] = useState("trending");
@@ -106,10 +109,7 @@ export function ArticleRankingWidget({ posts = [], className }) {
             "প্রবন্ধ";
           const categorySlug =
             post?.category?.slug || post?.categories?.[0]?.slug || "";
-          const publishedDate =
-            post?.publishedAt ||
-            post?.date?.updatedAt ||
-            post?.date?.createdAt;
+          const publishedDate = getArticlePublishDateString(post);
           const thumbUrl = post?.coverImage
             ? imageBuilder(post.coverImage)
                 .width(160)

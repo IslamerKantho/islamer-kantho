@@ -1,5 +1,5 @@
 import SEO, { SITE_CONFIG } from "../components/SEO";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import TrendingPosts from "../components/Block/TrendingPosts";
 import HeroBanner from "../components/HeroBanner";
 import Layout from "../components/Layout";
@@ -64,6 +64,13 @@ export default function Home({
     ...(allPosts || {}),
     data: sortArticlesChronologically(allPosts?.data || []),
   }));
+
+  useEffect(() => {
+    setRecentArticles({
+      ...(allPosts || {}),
+      data: sortArticlesChronologically(allPosts?.data || []),
+    });
+  }, [allPosts]);
   const [loading, setLoading] = useState(false);
 
   /**

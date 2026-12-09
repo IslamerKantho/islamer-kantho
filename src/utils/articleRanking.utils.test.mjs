@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   computeArticleRankScore,
+  getArticlePublishDateString,
   getArticleTimestamp,
   rankArticles,
   sortArticlesChronologically,
@@ -90,6 +91,13 @@ test("getArticleTimestamp prefers publish date and time over updatedAt and enric
     Date.parse("2025-02-10T00:00:00Z")
   );
   assert.equal(getArticleTimestamp({}), 0);
+  assert.equal(
+    getArticlePublishDateString({
+      publishedAt: "2025-02-20",
+      date: { createdAt: "2025-02-19T22:00:00Z" }, // 04:00 AM BST on Feb 20
+    }),
+    "2025-02-19T22:00:00Z"
+  );
 });
 
 test("sortArticlesChronologically orders newest first by publish date and time and deduplicates slugs", () => {

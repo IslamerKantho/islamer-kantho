@@ -603,7 +603,7 @@ export async function getRecommendedPost(preview, range) {
 
   try {
     const dataRange = (n) => (n ? `[${n[0]}...${n[1]}]` : `[]`);
-    const query = `*[_type == "post" && recommended] | order(publishedAt desc) {
+    const query = `*[_type == "post" && recommended] | order(coalesce(publishedAt, _createdAt) desc, _createdAt desc) {
       ${postCardFields}
     } ${dataRange(range)}`;
 
@@ -633,7 +633,7 @@ export async function getFeaturedPost(preview, range) {
 
   try {
     const dataRange = (n) => (n ? `[${n[0]}...${n[1]}]` : `[]`);
-    const query = `*[_type == "post" && featured] | order(publishedAt desc) {
+    const query = `*[_type == "post" && featured] | order(coalesce(publishedAt, _createdAt) desc, _createdAt desc) {
       ${postCardFields}
     } ${dataRange(range)}`;
 
@@ -873,7 +873,7 @@ export async function getPostAndMorePosts(slug, preview) {
         preview,
       }).then((res) => res?.[0]),
       sanityFetch({
-        query: `*[_type == "post" && slug.current != $slug] | order(publishedAt desc, _updatedAt desc){
+        query: `*[_type == "post" && slug.current != $slug] | order(coalesce(publishedAt, _createdAt) desc, _createdAt desc){
           ${postCardFields}
         }[0...4]`,
         params: { slug },
@@ -958,7 +958,7 @@ export async function searchPosts(searchQuery, preview = false) {
   }
 
   try {
-    const query = `*[_type == "post" && (title match $searchQuery || excerpt match $searchQuery)] | order(publishedAt desc) {
+    const query = `*[_type == "post" && (title match $searchQuery || excerpt match $searchQuery)] | order(coalesce(publishedAt, _createdAt) desc, _createdAt desc) {
       ${postCardFields}
     }[0...20]`;
 
